@@ -64,38 +64,60 @@ async function parClaude(){
   db.doc('table/now').onSnapshot(s=>{pret=true;clearTimeout(lent);recu(s.exists?s.data():null)},()=>{pret=true;if(!mj)attente('Connexion perdue','Recharge la page pour rejoindre la table.')});
 }
 
-/* 2. Sur un site web, sans compte : liaison directe (WebRTC, bibliothèque PeerJS) */
-const PRE='table-mitterland-',LETTRES='ABCDEFGHJKMNPQRSTUVWXYZ23456789';
-const biblio=()=>window.Peer?Promise.resolve():new Promise((o,n)=>{const s=h('script');s.src='https://cdn.jsdelivr.net/npm/peerjs@1.5.4/dist/peerjs.min.js';s.onload=o;s.onerror=()=>n(Error('biblio'));document.head.append(s)});
+/* 2. Sur un site web, sans compte : relais MQTT publics. Tout est chiffré avec le code de la partie. */
+const LETTRES='ABCDEFGHJKMNPQRSTUVWXYZ23456789',FORME=/^[A-Z2-9]{8}$/;
+const RELAIS=['wss://broker.emqx.io:8084/mqtt','wss://broker.hivemq.com:8884/mqtt'];
+const biblio=()=>window.mqtt?Promise.resolve():new Promise((o,n)=>{const s=h('script');s.src='https://cdn.jsdelivr.net/npm/mqtt@5.10.1/dist/mqtt.min.js';s.onload=o;s.onerror=()=>n(Error('biblio'));document.head.append(s)});
 const coffre=(mode,f)=>new Promise((o,n)=>{const q=indexedDB.open('table-mitterland',1);q.onupgradeneeded=()=>q.result.createObjectStore('p');q.onerror=()=>n(q.error);q.onsuccess=()=>{const r=f(q.result.transaction('p',mode).objectStore('p'));r.onsuccess=()=>o(r.result);r.onerror=()=>n(r.error)}});
-const codeMJ=()=>{let c;try{c=localStorage.getItem('table-code')}catch{}if(!/^[A-Z2-9]{5}$/.test(c||'')){c=[...crypto.getRandomValues(new Uint8Array(5))].map(n=>LETTRES[n%LETTRES.length]).join('');try{localStorage.setItem('table-code',c)}catch{}}return c};
+const codeMJ=()=>{let c;try{c=localStorage.getItem('table-code-8')}catch{}if(!FORME.test(c||'')){c=[...crypto.getRandomValues(new Uint8Array(8))].map(n=>LETTRES[n%LETTRES.length]).join('');try{localStorage.setItem('table-code-8',c)}catch{}}return c};
+const b64=u=>{let t='';for(let i=0;i<u.length;i+=32768)t+=String.fromCharCode(...u.subarray(i,i+32768));return btoa(t)},oct=t=>Uint8Array.from(atob(t),c=>c.charCodeAt(0));
+
+async function canal(code,{plan,etat,joueur}){
+  const te=new TextEncoder(),td=new TextDecoder(),sel=te.encode('table-mitterland');
+  const base=await crypto.subtle.importKey('raw',te.encode(code),'PBKDF2',false,['deriveBits','deriveKey']),pb=i=>({name:'PBKDF2',hash:'SHA-256',salt:new Uint8Array([...sel,i]),iterations:150000});
+  const cleAes=await crypto.subtle.deriveKey(pb(1),base,{name:'AES-GCM',length:256},false,['encrypt','decrypt']);
+  const nom='table-mitterland/'+[...new Uint8Array(await crypto.subtle.deriveBits(pb(2),base,128))].map(x=>x.toString(16).padStart(2,'0')).join('');
+  const moi=Math.random().toString(36).slice(2,12);let dernier=0;
+  const cs=RELAIS.map(u=>{const o={clientId:'tm-'+moi+Math.random().toString(36).slice(2,6),reconnectPeriod:3000,connectTimeout:10000,keepalive:30,clean:true};
+    if(joueur)o.will={topic:nom+'/j/'+moi,payload:'0',qos:0,retain:false};const c=mqtt.connect(u,o);
+    c.on('connect',()=>{c.subscribe(joueur?nom+'/plan':[nom+'/plan',nom+'/j/+'],{qos:1});if(joueur)c.publish(nom+'/j/'+moi,'1');etat(true)});
+    c.on('close',()=>etat(cs.some(k=>k.connected)));c.on('error',()=>{});
+    c.on('message',async(t,m)=>{if(t.startsWith(nom+'/j/')){presence(t.slice(nom.length+3),td.decode(m)==='1');return}
+      try{const u=oct(td.decode(m)),d=JSON.parse(td.decode(await crypto.subtle.decrypt({name:'AES-GCM',iv:u.subarray(0,12)},cleAes,u.subarray(12))));if(!(d.q>dernier))return;dernier=d.q;plan(d.p)}catch{}});return c});
+  const vus=new Map();let cbN=()=>{};const compte=()=>{const t=Date.now();for(const[k,v]of vus)if(t-v>50000)vus.delete(k);cbN(vus.size)};
+  const presence=(id,la)=>{la?vus.set(id,Date.now()):vus.delete(id);compte()};
+  const bat=()=>{if(joueur)cs.forEach(c=>c.connected&&c.publish(nom+'/j/'+moi,'1'));else compte()};setInterval(bat,15000);
+  addEventListener('visibilitychange',()=>{if(!document.hidden){cs.forEach(c=>c.connected||c.reconnect());bat()}});
+  return{nombre:f=>{cbN=f;compte()},envoie:async p=>{const iv=crypto.getRandomValues(new Uint8Array(12)),q=Math.max(Date.now(),dernier+1),x=new Uint8Array(await crypto.subtle.encrypt({name:'AES-GCM',iv},cleAes,te.encode(JSON.stringify({q,p})))),t=new Uint8Array(12+x.length);t.set(iv);t.set(x,12);dernier=q;const m=b64(t);
+    await new Promise((o,n)=>{setTimeout(()=>n(Error('delai')),12000);cs.forEach(c=>c.publish(nom+'/plan',m,{qos:1,retain:true},e=>e||o()))})}};
+}
+const accueil=()=>location.replace(location.pathname);
+
 async function ouvre(partie){
-  const code=codeMJ(),cs=new Set();let peer;
-  lien={charge:async k=>{if(!partie.img[k])throw Error('absent');return partie.img[k]},envoie:async p=>cs.forEach(c=>c.open&&c.send(p))};
-  meneur(partie.maps);$('invite').hidden=false;$('invite-code').textContent=code;const nb=m=>$('nb').textContent=m||(cs.size?cs.size+(cs.size>1?' joueurs connectés':' joueur connecté'):'Aucun joueur connecté');nb('Connexion…');
+  const code=codeMJ();let k=null,relie=false;
+  lien={charge:async c=>{if(!partie.img[c])throw Error('absent');return partie.img[c]},envoie:p=>{if(!k)throw Error('ferme');return k.envoie(p)}};
+  meneur(partie.maps);$('invite').hidden=false;$('invite-code').textContent=code;const nb=m=>$('nb').textContent=m;nb('Connexion…');
+  let sorti=false;const sort=async()=>{if(sorti)return;sorti=true;$('retour').disabled=true;$('retour').textContent='Fermeture…';if(k&&now&&now.id)try{await Promise.race([k.envoie({id:''}),new Promise(o=>setTimeout(o,2500))])}catch{}accueil()};
+  $('retour').hidden=false;$('retour').onclick=sort;history.pushState({mj:1},'');addEventListener('popstate',sort);
   $('copier').onclick=async()=>{const u=location.href.split('#')[0]+'#'+code;try{await navigator.clipboard.writeText(u);$('copier').textContent='Lien copié'}catch{$('copier').textContent=u}setTimeout(()=>$('copier').textContent='Copier le lien des joueurs',2500)};
-  try{await biblio()}catch{nb('Pas de connexion internet. Recharge la page pour réessayer.');return}
-  const demarre=()=>{peer=new Peer(PRE+code);peer.on('open',()=>nb());
-    peer.on('connection',c=>{c.on('open',()=>{cs.add(c);nb();c.send(now||{id:''})});const fin=()=>{cs.delete(c);nb()};c.on('close',fin);c.on('error',fin)});
-    peer.on('disconnected',()=>setTimeout(()=>{if(!peer.destroyed&&peer.disconnected)peer.reconnect()},2000));
-    peer.on('error',e=>{if(e.type==='unavailable-id'){nb('Cette partie est déjà ouverte dans un autre onglet.');peer.destroy();setTimeout(demarre,8000)}else if(peer.destroyed)setTimeout(demarre,4000)})};
-  demarre();addEventListener('visibilitychange',()=>{if(!document.hidden&&peer&&!peer.destroyed&&peer.disconnected)peer.reconnect()});
+  try{await biblio();let n=0;const dit=()=>nb(relie?(n?n+(n>1?' joueurs connectés':' joueur connecté'):'Aucun joueur connecté'):'Connexion perdue, nouvel essai…');
+    k=await canal(code,{plan:d=>{if(d&&d.id&&!maps.some(m=>m.id===d.id)){envoie(async()=>({id:''}));return}now=d;barre()},etat:v=>{relie=v;dit()}});k.nombre(v=>{n=v;if(relie)dit()});
+    setTimeout(()=>{if(!relie)nb('Le relais ne répond pas. Vérifie ta connexion internet.')},15000)}
+  catch{nb('Pas de connexion internet. Reviens à l’accueil pour réessayer.')}
 }
 async function rejoint(code){
-  attente('En route vers la table','Connexion à la partie '+code+'…');
-  try{await biblio()}catch{attente('Pas de connexion','Vérifie ta connexion internet, puis recharge la page.');return}
-  let c,peer,essai;const relance=ms=>{clearTimeout(essai);essai=setTimeout(va,ms)};
-  const va=()=>{if(c&&c.open)return;if(peer.disconnected&&!peer.destroyed)peer.reconnect();try{c&&c.close()}catch{}const k=c=peer.connect(PRE+code,{reliable:true});if(!k){relance(4000);return}
-    k.on('open',()=>clearTimeout(essai));k.on('data',d=>{if(k===c&&d&&typeof d==='object')recu(d)});k.on('close',()=>{if(k===c)relance(2500)});relance(12000)};
-  const cree=()=>{peer=new Peer();peer.on('open',va);peer.on('error',e=>{if(e.type==='peer-unavailable'){if(!now)attente('Le meneur n’est pas encore là','La page réessaie toute seule. Vérifie le code '+code+' si l’attente dure.');relance(4000)}else if(peer.destroyed)setTimeout(cree,4000);else relance(4000)})};
-  cree();addEventListener('visibilitychange',()=>{if(!document.hidden&&!(c&&c.open)&&peer.open)va()});
+  attente('En route vers la table','Connexion à la partie '+code+'…');$('retour').hidden=false;$('retour').onclick=accueil;
+  try{await biblio();let relie=false;const dit=()=>{if(!now)relie?attente(...ATT):attente('Connexion perdue','Nouvel essai en cours. Vérifie ta connexion internet.')};
+    await canal(code,{joueur:true,plan:recu,etat:v=>{if(v!==relie){relie=v;dit()}}});
+    setTimeout(()=>{if(!relie)attente('Le relais ne répond pas','La page réessaie toute seule. Vérifie ta connexion internet.')},15000)}
+  catch{attente('Pas de connexion','Vérifie ta connexion internet, puis recharge la page.')}
 }
 async function parSite(){
   const code=()=>decodeURIComponent(location.hash.slice(1)).toUpperCase();
   addEventListener('hashchange',()=>location.reload());
-  if(/^[A-Z2-9]{5}$/.test(code()))return rejoint(code());
+  if(FORME.test(code()))return rejoint(code());
   attente('Autour de la table','Entre le code donné par le meneur, ou ouvre ta partie.',true);
-  $('f-code').onsubmit=e=>{e.preventDefault();const c=$('code').value.trim().toUpperCase();if(/^[A-Z2-9]{5}$/.test(c))location.hash=c;else $('att-p').textContent='Le code compte cinq lettres ou chiffres.'};
+  $('f-code').onsubmit=e=>{e.preventDefault();const c=$('code').value.trim().toUpperCase();if(FORME.test(c))location.hash=c;else $('att-p').textContent='Le code compte huit lettres ou chiffres.'};
   $('fichier').onchange=async e=>{const f=e.target.files[0];if(!f)return;try{const p=JSON.parse(await f.text());if(p.jeu!=='mitterland')throw 0;coffre('readwrite',s=>s.put(p,'partie')).catch(()=>{});ouvre(p)}catch{$('att-p').textContent='Ce fichier n’est pas un fichier de partie. Choisis « partie-mitterland.json ».'}};
   $('essai').onclick=async()=>{$('essai').disabled=true;$('att-p').textContent='Chargement de la carte test…';try{const q=await fetch('essai.json');if(!q.ok)throw 0;ouvre(await q.json())}catch{$('att-p').textContent='La carte test n’a pas pu être chargée. Vérifie la connexion et réessaie.';$('essai').disabled=false}};
   try{const p=await coffre('readonly',s=>s.get('partie'));if(p){$('reprendre').hidden=false;$('reprendre').onclick=()=>ouvre(p)}}catch{}

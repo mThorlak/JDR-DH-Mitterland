@@ -23,6 +23,7 @@ button:disabled{opacity:.55;cursor:default}
 <style>
 header{display:flex;flex-wrap:wrap;gap:10px 20px;align-items:center;justify-content:space-between;padding:16px max(16px,4vw) 10px}
 h1{font-size:clamp(32px,6vw,44px)}
+.haut{display:flex;gap:6px}
 nav{display:flex;gap:6px;overflow-x:auto;padding:8px max(16px,4vw)}
 nav button{flex:none}
 main{display:grid;grid-template-columns:minmax(0,1fr);gap:18px;padding:8px max(16px,4vw) 120px;max-width:1280px;margin:auto}
@@ -73,14 +74,14 @@ li.on{background:#343a4a}
 
 <header>
   <h1>Table du Mitterland</h1>
-  <button id="apercu" hidden>Écran joueurs</button>
+  <div class="haut"><button id="retour" hidden>Accueil</button><button id="apercu" hidden>Écran joueurs</button></div>
 </header>
 <div class="attente" id="attente">
   <img src="img/attente.webp" width="1400" height="595" alt="Un lac gelé sous la lune, au pied des montagnes">
   <h2 id="att-t">La neige tombe</h2>
   <p id="att-p">Ouverture de la table…</p>
   <div class="portes" id="portes" hidden>
-    <form id="f-code"><h3>Je suis joueur</h3><label for="code">Code de la partie</label><input id="code" type="text" maxlength="5" autocomplete="off" autocapitalize="characters" spellcheck="false" required><button>Rejoindre</button></form>
+    <form id="f-code"><h3>Je suis joueur</h3><label for="code">Code de la partie</label><input id="code" type="text" maxlength="8" autocomplete="off" autocapitalize="characters" spellcheck="false" required><button>Rejoindre</button></form>
     <div><h3>Je suis le meneur</h3><p>Le fichier de partie contient les plans et tes notes. Il reste sur ton appareil.</p><button id="reprendre" type="button" hidden>Reprendre ma partie</button><div><input id="fichier" type="file" accept=".json,application/json"><label class="fich" for="fichier">Ouvrir le fichier de partie</label></div><button id="essai" type="button">Essayer avec la carte test</button></div>
   </div>
 </div>
@@ -98,7 +99,7 @@ li.on{background:#343a4a}
   <div><button id="montrer">Montrer ce plan</button><button id="cacher">Masquer</button></div>
 </div>
 
-<script src="fx.js"></script>
-<script src="table.js"></script>
+<script src="fx.js?v=3"></script>
+<script src="table.js?v=3"></script>
 </body>
 </html>

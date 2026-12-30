@@ -8,4 +8,4 @@
 
 Le fichier de partie contient les plans et les secrets : **ne jamais le déposer dans ce dépôt.**
 
-La liaison se fait directement entre navigateurs avec [PeerJS](https://peerjs.com). La page du meneur doit rester ouverte pendant la partie.
+Les plans passent par des relais MQTT publics (EMQX et HiveMQ), chiffrés avec le code de la partie. Les joueurs gardent le dernier plan montré, même si le meneur se déconnecte.
