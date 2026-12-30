@@ -44,15 +44,16 @@ async function vueMJ(){
 function barre(msg){
   const m=maps[cur],v=now&&now.id&&maps.find(x=>x.id===now.id),meme=v&&now.id===m.id&&now.step===step;
   $('etat').textContent=msg||'Les joueurs voient : '+(v?v.nom+(v.etapes?' ('+v.etapes[now.step].toLowerCase()+')':''):'l’écran d’attente');
-  $('montrer').disabled=busy||!!meme;$('montrer').textContent=meme?'Affiché':'Montrer ce plan';$('cacher').disabled=busy||!v;
+  $('montrer').disabled=false;$('montrer').textContent=meme?'Renvoyer':m.etapes&&vu&&now&&now.id===m.id?'Montrer cette étape':'Montrer ce plan';$('cacher').disabled=!v;
 }
-async function envoie(f){if(busy)return;busy=true;barre('Envoi…');let err;try{const p=await f();await lien.envoie(p);now=p}catch{err='L’envoi a échoué. Réessaie.'}busy=false;barre(err)}
+let suivant=null;
+async function envoie(f){if(busy){suivant=f;return}busy=true;barre('Envoi…');let err;try{const p=await f();await lien.envoie(p,()=>barre('Reconnexion, nouvel essai…'));now=p}catch(e){err='L’envoi a échoué'+(e&&e.message?' ('+e.message+')':'')+'. Réessaie.'}busy=false;if(suivant){const g=suivant;suivant=null;return envoie(g)}barre(err)}
 $('montrer').onclick=()=>{const m=maps[cur],s=step;envoie(async()=>lien.petit&&lien.petit(m,s)||paquet(m,s,true,await charge(cle(m,s,true))))};
 $('cacher').onclick=()=>envoie(async()=>({id:''}));
 $('apercu').onclick=()=>{apercu=!apercu;vu=null;vueMJ();scrollTo(0,0)};
 $('zoom').onclick=()=>{const g=$('cadre').classList.toggle('grand');$('zoom').setAttribute('aria-pressed',g);$('zoom').textContent=g?'Réduire':'Agrandir';if(g){const d=$('defile');d.scrollLeft=(d.scrollWidth-d.clientWidth)/2;d.scrollTop=(d.scrollHeight-d.clientHeight)/4}};
 function meneur(m){maps=m;mj=true;$('lieux').replaceChildren(...maps.map((m,i)=>{const b=h('button',m.nom);b.setAttribute('role','tab');b.onclick=()=>{cur=i;step=now&&now.id===m.id?now.step:0;vueMJ()};return b}));vueMJ()}
-function recu(d){now=d;if(mj)barre();else if(d&&d.id)dessine(d);else attente(...ATT)}
+function recu(d){now=d;if(mj)barre();else if(d&&d.id){if(!(vu&&vu.cl===d.id+'/'+d.step))dessine(d)}else attente(...ATT)}
 
 /* 1. Dans Claude */
 async function parClaude(){
@@ -86,7 +87,8 @@ async function canal(code,{plan,etat,joueur}){
   const presence=(id,la,ms=50000)=>{la?vus.set(id,Math.max(vus.get(id)||0,Date.now()+ms)):vus.delete(id);compte()};
   let cs=[];const dit=()=>etat(cs.filter(c=>c.connected).length+(ntOK?1:0),RELAIS.length+1);
   // relais ntfy, sur le port web ordinaire
-  let att=null,neuf=0;const flux=(suite,f)=>{const es=new EventSource(NT+suite+'/sse?since=12h');es.onopen=()=>{ntOK=true;dit()};es.onerror=()=>{ntOK=false;dit()};es.onmessage=e=>{try{f(JSON.parse(e.data))}catch{}}};
+  let att=null,neuf=0;const fluxs=[];const flux=(suite,f)=>{const o={es:null,vieux:'12h'};o.ouvre=()=>{o.es&&o.es.close();const es=o.es=new EventSource(NT+suite+'/sse?since='+o.vieux);es.onopen=()=>{if(!suite){ntOK=true;dit()}};es.onerror=()=>{if(!suite){ntOK=false;dit()}};es.onmessage=e=>{try{const m=JSON.parse(e.data);if(m.id)o.vieux=m.id;f(m)}catch{}}};o.ouvre();fluxs.push(o)};
+  setInterval(()=>fluxs.forEach(o=>o.es.readyState===2&&o.ouvre()),15000);
   flux('',m=>{const q=+m.title;const eo=echos.get(q);if(eo){echos.delete(q);eo()}if(!(q>dernier&&q>neuf))return;neuf=q;clearTimeout(att);att=setTimeout(async()=>{if(q<=dernier)return;if(!m.attachment)return recoit(m.message);for(let i=0;i<3;i++)try{const x=await fetch(m.attachment.url);if(x.ok){recoit(await x.text());return}}catch{await new Promise(o=>setTimeout(o,1500))}},400)});
   // petit message : requête simple, puis balise image si elle est filtrée ; l’écho du relais fait foi
   const poste=(suite,titre,corps)=>{if(corps.length>=3000)return fetch(NT+suite+'?filename=plan.txt&title='+titre,{method:'POST',body:corps}).then(x=>{if(!x.ok)throw Error('ntfy '+x.status)});
@@ -95,21 +97,27 @@ async function canal(code,{plan,etat,joueur}){
   if(joueur){const la=()=>cs.some(c=>c.connected)||poste('-j','j',moi).catch(()=>{});setTimeout(la,3500);setInterval(la,600000)}
   else flux('-j',m=>{const reste=m.time*1000+660000-Date.now();if(reste>0&&/^[a-z0-9]{5,12}$/.test(m.message||''))presence(m.message,true,reste)});
   // relais MQTT
-  biblio().then(()=>{cs=RELAIS.map(u=>{const o={clientId:'tm-'+moi+Math.random().toString(36).slice(2,6),reconnectPeriod:4000,connectTimeout:10000,keepalive:30,clean:true,queueQoSZero:false};
+  const morceaux=new Map(),MX=45000;const morceau=x=>{const[q,i,n]=x.slice(0,x.indexOf('|',0)).split(',').map(Number);if(!(q>dernier)||!(n>0&&n<60))return;const t=morceaux.get(q)||{};t[i]=x.slice(x.indexOf('|')+1);morceaux.set(q,t);if(Object.keys(t).length===n){morceaux.delete(q);recoit(Array.from({length:n},(_,k)=>t[k]).join(''))}};
+  const pub=(c,t,m)=>new Promise((o,n)=>c.publish(t,m,{qos:1,retain:true},e=>e?n(Error('relais')):o()));
+  const publie=(c,q,m)=>m.length<MX?pub(c,nom+'/plan',m):Promise.all(Array.from({length:Math.ceil(m.length/MX)},(_,i,n=Math.ceil(m.length/MX))=>pub(c,nom+'/m/'+i,q+','+i+','+n+'|'+m.slice(i*MX,(i+1)*MX))));
+  const cree=u=>{const o={clientId:'tm-'+moi+Math.random().toString(36).slice(2,6),reconnectPeriod:4000,connectTimeout:8000,keepalive:25,clean:true,queueQoSZero:false};
     if(joueur)o.will={topic:nom+'/j/'+moi,payload:'0',qos:0,retain:false};const c=mqtt.connect(u,o);
-    c.on('connect',()=>{c.subscribe(joueur?nom+'/plan':[nom+'/plan',nom+'/j/+'],{qos:1});if(joueur)c.publish(nom+'/j/'+moi,'1');else if(dernierM)c.publish(nom+'/plan',dernierM,{qos:1,retain:true});dit()});
+    c.on('connect',()=>{c.subscribe([nom+'/plan',nom+'/m/+'].concat(joueur?[]:[nom+'/j/+']),{qos:1});if(joueur)c.publish(nom+'/j/'+moi,'1');else if(dernierM)publie(c,dernier,dernierM).catch(()=>{});dit()});
     c.on('close',dit);c.on('error',()=>{});
-    c.on('message',(t,m)=>{const x=td.decode(m);if(t.startsWith(nom+'/j/'))presence(t.slice(nom.length+3),x==='1');else recoit(x)});return c})}).catch(()=>{});
+    c.on('message',(t,m)=>{const x=td.decode(m);if(t.startsWith(nom+'/j/'))presence(t.slice(nom.length+3),x==='1');else if(t.startsWith(nom+'/m/'))morceau(x);else recoit(x)});return c};
+  let refait=0;const refaire=()=>{if(!window.mqtt||Date.now()-refait<4000)return;refait=Date.now();cs.forEach(c=>{try{c.end(true)}catch{}});cs=RELAIS.map(cree);fluxs.forEach(o=>o.ouvre())};
+  biblio().then(()=>{refait=Date.now();cs=RELAIS.map(cree)}).catch(()=>{});
   const bat=()=>{if(joueur)cs.forEach(c=>c.connected&&c.publish(nom+'/j/'+moi,'1'));else compte()};setInterval(bat,15000);
-  addEventListener('visibilitychange',()=>{if(!document.hidden){cs.forEach(c=>c.connected||c.reconnect());bat()}});
-  return{nombre:f=>{cbN=f;compte()},envoie:async p=>{const iv=crypto.getRandomValues(new Uint8Array(12)),q=Math.max(Date.now(),dernier+1),x=new Uint8Array(await crypto.subtle.encrypt({name:'AES-GCM',iv},cleAes,te.encode(JSON.stringify({q,p})))),t=new Uint8Array(12+x.length);t.set(iv);t.set(x,12);dernier=q;const m=dernierM=b64(t);
-    await Promise.any([new Promise((o,n)=>setTimeout(()=>n(Error('delai')),15000)),poste('',q,m),...cs.filter(c=>c.connected).map(c=>new Promise((o,n)=>c.publish(nom+'/plan',m,{qos:1,retain:true},e=>e?n(e):o())))])}};
+  let cache=0;document.addEventListener('visibilitychange',()=>{if(document.hidden){cache=Date.now();return}if(cache&&Date.now()-cache>5000)refaire();bat()});addEventListener('online',refaire);
+  const essai=(q,m,ms)=>{const no=[];return Promise.race([new Promise((o,n)=>setTimeout(()=>n(Error('délai')),ms)),Promise.any([poste('',q,m).catch(e=>{no.push(e.message);throw e}),...cs.filter(c=>c.connected).map(c=>publie(c,q,m))])]).catch(()=>{throw Error((no[0]||'ntfy muet')+', '+cs.filter(c=>c.connected).length+' relais sur '+RELAIS.length)})};
+  return{nombre:f=>{cbN=f;compte()},envoie:async(p,encore)=>{const iv=crypto.getRandomValues(new Uint8Array(12)),q=Math.max(Date.now(),dernier+1),x=new Uint8Array(await crypto.subtle.encrypt({name:'AES-GCM',iv},cleAes,te.encode(JSON.stringify({q,p})))),t=new Uint8Array(12+x.length);t.set(iv);t.set(x,12);dernier=q;const m=dernierM=b64(t),gros=m.length>=3000;
+    try{await essai(q,m,gros?9000:5000)}catch{encore&&encore();refait=0;refaire();for(let i=0;i<30&&!cs.some(c=>c.connected)&&!ntOK;i++)await new Promise(o=>setTimeout(o,250));await new Promise(o=>setTimeout(o,600));await essai(q,m,gros?15000:9000)}}};
 }
 const accueil=()=>location.replace(location.pathname);
 
 async function ouvre(partie){
   const code=codeMJ();let k=null,relie=false;
-  lien={charge:async c=>{if(!partie.img[c])throw Error('absent');return partie.img[c]},petit:(m,s)=>{const x=partie.packs&&partie.packs[m.id+'-'+s];return x&&{id:m.id,step:s,f:x.f,k:x.k}},envoie:p=>{if(!k)throw Error('ferme');return k.envoie(p)}};
+  lien={charge:async c=>{if(!partie.img[c])throw Error('absent');return partie.img[c]},petit:(m,s)=>{const x=partie.packs&&partie.packs[m.id+'-'+s];return x&&{id:m.id,step:s,f:x.f,k:x.k}},envoie:(p,e)=>{if(!k)throw Error('connexion pas encore prête');return k.envoie(p,e)}};
   meneur(partie.maps);$('invite').hidden=false;$('invite-code').textContent=code;const nb=m=>$('nb').textContent=m;nb('Connexion…');
   let sorti=false;const sort=async()=>{if(sorti)return;sorti=true;$('retour').disabled=true;$('retour').textContent='Fermeture…';if(k&&now&&now.id)try{await Promise.race([k.envoie({id:''}),new Promise(o=>setTimeout(o,2500))])}catch{}accueil()};
   $('retour').hidden=false;$('retour').onclick=sort;history.pushState({mj:1},'');addEventListener('popstate',sort);
