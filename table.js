@@ -47,7 +47,7 @@ function barre(msg){
   $('montrer').disabled=busy||!!meme;$('montrer').textContent=meme?'Affiché':'Montrer ce plan';$('cacher').disabled=busy||!v;
 }
 async function envoie(f){if(busy)return;busy=true;barre('Envoi…');let err;try{const p=await f();await lien.envoie(p);now=p}catch{err='L’envoi a échoué. Réessaie.'}busy=false;barre(err)}
-$('montrer').onclick=()=>{const m=maps[cur],s=step;envoie(async()=>paquet(m,s,true,await charge(cle(m,s,true))))};
+$('montrer').onclick=()=>{const m=maps[cur],s=step;envoie(async()=>lien.petit&&lien.petit(m,s)||paquet(m,s,true,await charge(cle(m,s,true))))};
 $('cacher').onclick=()=>envoie(async()=>({id:''}));
 $('apercu').onclick=()=>{apercu=!apercu;vu=null;vueMJ();scrollTo(0,0)};
 $('zoom').onclick=()=>{const g=$('cadre').classList.toggle('grand');$('zoom').setAttribute('aria-pressed',g);$('zoom').textContent=g?'Réduire':'Agrandir';if(g){const d=$('defile');d.scrollLeft=(d.scrollWidth-d.clientWidth)/2;d.scrollTop=(d.scrollHeight-d.clientHeight)/4}};
@@ -66,11 +66,14 @@ async function parClaude(){
 
 /* 2. Sur un site web, sans compte : plusieurs relais publics à la fois (MQTT et ntfy), le premier qui répond suffit. Tout est chiffré avec le code de la partie. */
 const LETTRES='ABCDEFGHJKMNPQRSTUVWXYZ23456789',FORME=/^[A-Z2-9]{8}$/;
-const RELAIS=['wss://mqtt.eclipseprojects.io:443/mqtt','wss://broker.emqx.io:8084/mqtt','wss://broker.hivemq.com:8884/mqtt'];
+const RELAIS=['wss://broker.emqx.io:8084/mqtt','wss://broker.hivemq.com:8884/mqtt','wss://test.mosquitto.org:8081/mqtt'];
 const biblio=()=>window.mqtt?Promise.resolve():new Promise((o,n)=>{const s=h('script');s.src='https://cdn.jsdelivr.net/npm/mqtt@5.10.1/dist/mqtt.min.js';s.onload=o;s.onerror=()=>n(Error('biblio'));document.head.append(s)});
 const coffre=(mode,f)=>new Promise((o,n)=>{const q=indexedDB.open('table-mitterland',1);q.onupgradeneeded=()=>q.result.createObjectStore('p');q.onerror=()=>n(q.error);q.onsuccess=()=>{const r=f(q.result.transaction('p',mode).objectStore('p'));r.onsuccess=()=>o(r.result);r.onerror=()=>n(r.error)}});
 const codeMJ=()=>{let c;try{c=localStorage.getItem('table-code-8')}catch{}if(!FORME.test(c||'')){c=[...crypto.getRandomValues(new Uint8Array(8))].map(n=>LETTRES[n%LETTRES.length]).join('');try{localStorage.setItem('table-code-8',c)}catch{}}return c};
 const b64=u=>{let t='';for(let i=0;i<u.length;i+=32768)t+=String.fromCharCode(...u.subarray(i,i+32768));return btoa(t)},oct=t=>Uint8Array.from(atob(t),c=>c.charCodeAt(0));
+
+const ouvrePlan=async p=>{const u=new Uint8Array(await(async()=>{for(let i=0;;i++)try{const x=await fetch('plans/'+p.f+'.bin');if(!x.ok)throw Error('plan '+x.status);return await x.arrayBuffer()}catch(e){if(i>3)throw e;await new Promise(o=>setTimeout(o,1200))}})()),c=await crypto.subtle.importKey('raw',oct(p.k),'AES-GCM',false,['decrypt']);return JSON.parse(new TextDecoder().decode(await crypto.subtle.decrypt({name:'AES-GCM',iv:u.subarray(0,12)},c,u.subarray(12))))};
+let attendu=0;const recuJoueur=async p=>{const n=++attendu;if(!(p&&p.f))return recu(p);if(!/^[0-9a-f]{20}$/.test(p.f))return;try{const d=await ouvrePlan(p);if(n===attendu)recu(d)}catch{if(n===attendu&&!now)attente('Plan introuvable','Le plan n’a pas pu être chargé. Vérifie ta connexion, puis recharge la page.')}};
 
 async function canal(code,{plan,etat,joueur}){
   const te=new TextEncoder(),td=new TextDecoder(),sel=te.encode('table-mitterland');
@@ -84,10 +87,10 @@ async function canal(code,{plan,etat,joueur}){
   let cs=[];const dit=()=>etat(cs.filter(c=>c.connected).length+(ntOK?1:0),RELAIS.length+1);
   // relais ntfy, sur le port web ordinaire
   let att=null,neuf=0;const flux=(suite,f)=>{const es=new EventSource(NT+suite+'/sse?since=12h');es.onopen=()=>{ntOK=true;dit()};es.onerror=()=>{ntOK=false;dit()};es.onmessage=e=>{try{f(JSON.parse(e.data))}catch{}}};
-  flux('',m=>{const q=+m.title;if(!(q>dernier&&q>neuf)||!m.attachment)return;neuf=q;clearTimeout(att);att=setTimeout(async()=>{if(q<=dernier)return;for(let i=0;i<3;i++)try{const x=await fetch(m.attachment.url);if(x.ok){recoit(await x.text());return}}catch{await new Promise(o=>setTimeout(o,1500))}},700)});
-  const poste=(suite,corps)=>fetch(NT+suite,{method:'POST',body:corps}).then(x=>{if(!x.ok)throw Error('ntfy '+x.status)});
-  if(joueur){const la=()=>poste('-j',moi).catch(()=>{});la();setInterval(la,240000)}
-  else flux('-j',m=>{const reste=m.time*1000+300000-Date.now();if(reste>0&&/^[a-z0-9]{5,12}$/.test(m.message||''))presence(m.message,true,reste)});
+  flux('',m=>{const q=+m.title;if(!(q>dernier&&q>neuf))return;neuf=q;clearTimeout(att);att=setTimeout(async()=>{if(q<=dernier)return;if(!m.attachment)return recoit(m.message);for(let i=0;i<3;i++)try{const x=await fetch(m.attachment.url);if(x.ok){recoit(await x.text());return}}catch{await new Promise(o=>setTimeout(o,1500))}},400)});
+  const poste=(suite,titre,corps)=>(corps.length<3000?fetch(NT+suite+'/publish?title='+titre+'&message='+encodeURIComponent(corps)):fetch(NT+suite+'?filename=plan.txt&title='+titre,{method:'POST',body:corps})).then(x=>{if(!x.ok)throw Error('ntfy '+x.status)});
+  if(joueur){const la=()=>cs.some(c=>c.connected)||poste('-j','j',moi).catch(()=>{});setTimeout(la,3500);setInterval(la,600000)}
+  else flux('-j',m=>{const reste=m.time*1000+660000-Date.now();if(reste>0&&/^[a-z0-9]{5,12}$/.test(m.message||''))presence(m.message,true,reste)});
   // relais MQTT
   biblio().then(()=>{cs=RELAIS.map(u=>{const o={clientId:'tm-'+moi+Math.random().toString(36).slice(2,6),reconnectPeriod:4000,connectTimeout:10000,keepalive:30,clean:true,queueQoSZero:false};
     if(joueur)o.will={topic:nom+'/j/'+moi,payload:'0',qos:0,retain:false};const c=mqtt.connect(u,o);
@@ -97,13 +100,13 @@ async function canal(code,{plan,etat,joueur}){
   const bat=()=>{if(joueur)cs.forEach(c=>c.connected&&c.publish(nom+'/j/'+moi,'1'));else compte()};setInterval(bat,15000);
   addEventListener('visibilitychange',()=>{if(!document.hidden){cs.forEach(c=>c.connected||c.reconnect());bat()}});
   return{nombre:f=>{cbN=f;compte()},envoie:async p=>{const iv=crypto.getRandomValues(new Uint8Array(12)),q=Math.max(Date.now(),dernier+1),x=new Uint8Array(await crypto.subtle.encrypt({name:'AES-GCM',iv},cleAes,te.encode(JSON.stringify({q,p})))),t=new Uint8Array(12+x.length);t.set(iv);t.set(x,12);dernier=q;const m=dernierM=b64(t);
-    await Promise.any([new Promise((o,n)=>setTimeout(()=>n(Error('delai')),15000)),poste('?filename=plan.txt&title='+q,m),...cs.filter(c=>c.connected).map(c=>new Promise((o,n)=>c.publish(nom+'/plan',m,{qos:1,retain:true},e=>e?n(e):o())))])}};
+    await Promise.any([new Promise((o,n)=>setTimeout(()=>n(Error('delai')),15000)),poste('',q,m),...cs.filter(c=>c.connected).map(c=>new Promise((o,n)=>c.publish(nom+'/plan',m,{qos:1,retain:true},e=>e?n(e):o())))])}};
 }
 const accueil=()=>location.replace(location.pathname);
 
 async function ouvre(partie){
   const code=codeMJ();let k=null,relie=false;
-  lien={charge:async c=>{if(!partie.img[c])throw Error('absent');return partie.img[c]},envoie:p=>{if(!k)throw Error('ferme');return k.envoie(p)}};
+  lien={charge:async c=>{if(!partie.img[c])throw Error('absent');return partie.img[c]},petit:(m,s)=>{const x=partie.packs&&partie.packs[m.id+'-'+s];return x&&{id:m.id,step:s,f:x.f,k:x.k}},envoie:p=>{if(!k)throw Error('ferme');return k.envoie(p)}};
   meneur(partie.maps);$('invite').hidden=false;$('invite-code').textContent=code;const nb=m=>$('nb').textContent=m;nb('Connexion…');
   let sorti=false;const sort=async()=>{if(sorti)return;sorti=true;$('retour').disabled=true;$('retour').textContent='Fermeture…';if(k&&now&&now.id)try{await Promise.race([k.envoie({id:''}),new Promise(o=>setTimeout(o,2500))])}catch{}accueil()};
   $('retour').hidden=false;$('retour').onclick=sort;history.pushState({mj:1},'');addEventListener('popstate',sort);
@@ -116,7 +119,7 @@ async function ouvre(partie){
 async function rejoint(code){
   attente('En route vers la table','Connexion à la partie '+code+'…');$('retour').hidden=false;$('retour').onclick=accueil;
   try{let relie=false,deja=false;const dit=()=>{if(!now)relie?attente(...ATT):deja&&attente('Connexion perdue','Nouvel essai en cours. Vérifie ta connexion internet.')};
-    await canal(code,{joueur:true,plan:recu,etat:n=>{const v=n>0;if(v!==relie){relie=v;dit();deja=true}}});
+    await canal(code,{joueur:true,plan:recuJoueur,etat:n=>{const v=n>0;if(v!==relie){relie=v;dit();deja=true}}});
     setTimeout(()=>{if(!relie)attente('Le relais ne répond pas','La page réessaie toute seule. Vérifie ta connexion internet.')},15000)}
   catch{attente('Pas de connexion','Vérifie ta connexion internet, puis recharge la page.')}
 }
