@@ -4,6 +4,7 @@
 
 - **Joueurs :** ouvrir le lien donné par le meneur, ou entrer le code de la partie.
 - **Meneur :** ouvrir le site, puis le fichier `partie-mitterland.json`.
+- **Essai :** le bouton « Essayer avec la carte test » ouvre une carte de démonstration, sans fichier.
 
 Le fichier de partie contient les plans et les secrets : **ne jamais le déposer dans ce dépôt.**
 

@@ -97,6 +97,7 @@ async function parSite(){
   attente('Autour de la table','Entre le code donné par le meneur, ou ouvre ta partie.',true);
   $('f-code').onsubmit=e=>{e.preventDefault();const c=$('code').value.trim().toUpperCase();if(/^[A-Z2-9]{5}$/.test(c))location.hash=c;else $('att-p').textContent='Le code compte cinq lettres ou chiffres.'};
   $('fichier').onchange=async e=>{const f=e.target.files[0];if(!f)return;try{const p=JSON.parse(await f.text());if(p.jeu!=='mitterland')throw 0;coffre('readwrite',s=>s.put(p,'partie')).catch(()=>{});ouvre(p)}catch{$('att-p').textContent='Ce fichier n’est pas un fichier de partie. Choisis « partie-mitterland.json ».'}};
+  $('essai').onclick=async()=>{$('essai').disabled=true;$('att-p').textContent='Chargement de la carte test…';try{const q=await fetch('essai.json');if(!q.ok)throw 0;ouvre(await q.json())}catch{$('att-p').textContent='La carte test n’a pas pu être chargée. Vérifie la connexion et réessaie.';$('essai').disabled=false}};
   try{const p=await coffre('readonly',s=>s.get('partie'));if(p){$('reprendre').hidden=false;$('reprendre').onclick=()=>ouvre(p)}}catch{}
 }
 document.body.classList.add('joueur');

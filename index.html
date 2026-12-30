@@ -62,6 +62,7 @@ li.on{background:#343a4a}
 .portes input[type=text]{width:100%;font:700 22px/1.2 "Alegreya Sans",system-ui,sans-serif;text-transform:uppercase;min-height:48px;padding:8px 12px;border:2px solid #59627a;border-radius:4px;background:var(--bg);color:var(--snow);margin:4px 0 10px}
 .portes button,.portes .fich{background:var(--snow);color:var(--ink)}
 .portes .fich{display:inline-block;font-weight:700;padding:11px 14px;border-radius:4px;cursor:pointer}.portes input[type=file]{position:absolute;opacity:0;width:1px;height:1px}.portes input[type=file]:focus-visible+.fich{outline:3px solid var(--ice)}
+#essai{background:#39415a;color:var(--snow)}
 .portes button+*,.portes .fich+*{margin-top:10px}
 .invite{display:flex;flex-wrap:wrap;gap:8px 14px;align-items:center;padding:0 max(16px,4vw) 6px}.invite b{font-size:20px}
 /* écran joueurs : un seul plan, rien d'autre */
@@ -80,7 +81,7 @@ li.on{background:#343a4a}
   <p id="att-p">Ouverture de la table…</p>
   <div class="portes" id="portes" hidden>
     <form id="f-code"><h3>Je suis joueur</h3><label for="code">Code de la partie</label><input id="code" type="text" maxlength="5" autocomplete="off" autocapitalize="characters" spellcheck="false" required><button>Rejoindre</button></form>
-    <div><h3>Je suis le meneur</h3><p>Le fichier de partie contient les plans et tes notes. Il reste sur ton appareil.</p><button id="reprendre" type="button" hidden>Reprendre ma partie</button><div><input id="fichier" type="file" accept=".json,application/json"><label class="fich" for="fichier">Ouvrir le fichier de partie</label></div></div>
+    <div><h3>Je suis le meneur</h3><p>Le fichier de partie contient les plans et tes notes. Il reste sur ton appareil.</p><button id="reprendre" type="button" hidden>Reprendre ma partie</button><div><input id="fichier" type="file" accept=".json,application/json"><label class="fich" for="fichier">Ouvrir le fichier de partie</label></div><button id="essai" type="button">Essayer avec la carte test</button></div>
   </div>
 </div>
 <div class="invite" id="invite" hidden><span>Code de la partie : <b id="invite-code"></b></span><button id="copier">Copier le lien des joueurs</button><span id="nb" role="status"></span></div>
