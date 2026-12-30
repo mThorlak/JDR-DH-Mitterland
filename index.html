@@ -1,0 +1,103 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<title>Table du Mitterland</title>
+<meta name="claude:search" content="Table de jeu de rôle partagée pour afficher des plans illustrés pendant la partie. Le meneur choisit le plan montré et fait évoluer le terrain ; les joueurs voient un seul écran, qui change quand il l'autorise. Fond sombre, plans peints vus de dessus. Table virtuelle, écran de MJ, battle maps.">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Alegreya+Sans:wght@400;500;700;800&family=Grenze+Gotisch:wght@600&display=swap">
+<style>
+:root{--bg:#10131c;--snow:#f1f4f7;--ink:#1b1e27;--red:#c4161c;--ice:#a9d6e2;--panel:#262b39}
+*{box-sizing:border-box;min-width:0}
+[hidden]{display:none!important}
+body{margin:0;background:var(--bg);color:var(--snow);color-scheme:dark;font:17px/1.5 "Alegreya Sans",system-ui,sans-serif;overflow-x:clip}
+h1,h2{font-family:"Grenze Gotisch",Georgia,serif;font-weight:600;line-height:1.05;margin:0}
+button{font:700 16px/1.2 "Alegreya Sans",system-ui,sans-serif;min-height:44px;padding:8px 14px;border:0;border-radius:4px;background:var(--panel);color:var(--snow);cursor:pointer}
+button[aria-pressed=true],button[aria-selected=true]{background:var(--snow);color:var(--ink)}
+button:disabled{opacity:.55;cursor:default}
+:focus-visible{outline:3px solid var(--ice);outline-offset:2px}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+</style>
+</head>
+<body>
+<style>
+header{display:flex;flex-wrap:wrap;gap:10px 20px;align-items:center;justify-content:space-between;padding:16px max(16px,4vw) 10px}
+h1{font-size:clamp(32px,6vw,44px)}
+nav{display:flex;gap:6px;overflow-x:auto;padding:8px max(16px,4vw)}
+nav button{flex:none}
+main{display:grid;grid-template-columns:minmax(0,1fr);gap:18px;padding:8px max(16px,4vw) 120px;max-width:1280px;margin:auto}
+.steps{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:4px;margin-bottom:8px}
+.steps button{padding:6px 4px;font-size:15px}
+.steps button[aria-pressed=true]{background:var(--red);color:#fff}
+.cadre{position:relative}
+.cadre>.defile{overflow:auto;border-radius:4px;background:#080a11}
+.plan{position:relative;width:100%;margin:auto;overflow:hidden}
+.plan>*{position:absolute;inset:0;width:100%;height:100%;display:block}
+.plan canvas{pointer-events:none}
+.grand .plan{width:230%!important}
+.sort{animation:sort .7s forwards}@keyframes sort{to{opacity:0}}
+.bascule{animation:bascule .95s ease-in forwards}@keyframes bascule{75%{opacity:1}to{transform:rotate(-5deg);opacity:0}}
+.coule{animation:coule 1.7s ease-in forwards}@keyframes coule{35%{opacity:1;transform:rotate(-9deg) scale(1.02)}to{transform:rotate(-30deg) scale(.55) translateY(12%);opacity:0;filter:brightness(.25)}}
+.choc{animation:choc .6s}@keyframes choc{10%{transform:translate(-7px,4px)}25%{transform:translate(6px,-5px)}40%{transform:translate(-5px,-3px)}55%{transform:translate(4px,4px)}75%{transform:translate(-2px,1px)}}.grand .defile{max-height:78vh}
+svg text{font-family:"Alegreya Sans",system-ui,sans-serif;font-weight:800;text-anchor:middle;fill:#fff;paint-order:stroke;stroke:rgba(8,10,18,.85);stroke-width:4px;stroke-linejoin:round}
+svg.encre .lab text{font-family:"Grenze Gotisch",Georgia,serif;font-weight:600;fill:#2b1a10;stroke:rgba(236,222,188,.9)}
+svg .pin{cursor:pointer}svg .pin circle{fill:var(--red);stroke:#fff;stroke-width:1.5}svg .pin text{font-size:15px;stroke:none}
+.zoom{display:block;width:100%;margin-top:8px}
+h2{font-size:32px}
+aside p{margin:6px 0 14px;max-width:62ch}
+ol{list-style:none;margin:0 0 14px;padding:0}
+li{display:grid;grid-template-columns:30px minmax(0,1fr);gap:12px;padding:9px 6px;border-top:1px solid #343a4a}
+li>b{width:28px;height:28px;border-radius:50%;background:var(--red);display:grid;place-items:center;font-size:15px}
+li.on{background:#343a4a}
+.barre{position:fixed;inset:auto 0 0;background:var(--red);display:flex;flex-wrap:wrap;gap:6px 14px;align-items:center;justify-content:space-between;padding:10px max(16px,4vw) max(10px,env(safe-area-inset-bottom,0px));z-index:3}
+.barre p{margin:0;font-weight:700;flex:1 1 160px;line-height:1.25}
+.barre div{display:flex;gap:6px}
+#montrer{background:var(--snow);color:var(--ink)}#cacher{background:#7d0d12}
+.attente{padding:0 max(16px,4vw) 40px;max-width:900px;margin:auto}
+.attente img{display:block;width:100%;height:auto;border-radius:4px;margin-bottom:18px}
+.attente p{margin:6px 0;max-width:60ch}
+.portes{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,280px),1fr));gap:14px;margin-top:20px}
+.portes form,.portes>div{background:var(--panel);border-radius:4px;padding:18px}
+.portes h3{margin:0 0 8px;font-size:20px}
+.portes input[type=text]{width:100%;font:700 22px/1.2 "Alegreya Sans",system-ui,sans-serif;text-transform:uppercase;min-height:48px;padding:8px 12px;border:2px solid #59627a;border-radius:4px;background:var(--bg);color:var(--snow);margin:4px 0 10px}
+.portes button,.portes .fich{background:var(--snow);color:var(--ink)}
+.portes .fich{display:inline-block;font-weight:700;padding:11px 14px;border-radius:4px;cursor:pointer}.portes input[type=file]{position:absolute;opacity:0;width:1px;height:1px}.portes input[type=file]:focus-visible+.fich{outline:3px solid var(--ice)}
+.portes button+*,.portes .fich+*{margin-top:10px}
+.invite{display:flex;flex-wrap:wrap;gap:8px 14px;align-items:center;padding:0 max(16px,4vw) 6px}.invite b{font-size:20px}
+/* écran joueurs : un seul plan, rien d'autre */
+.joueur nav,.joueur .steps,.joueur aside,.joueur .invite,.joueur .barre{display:none}
+.joueur main{max-width:900px;padding-bottom:32px}
+@media(min-width:860px){body:not(.joueur) main{grid-template-columns:minmax(0,1.15fr) minmax(0,1fr);gap:32px;align-items:start}.cadre:not(.grand) .plan{max-width:calc((100vh - 250px)*var(--r))}}
+</style>
+
+<header>
+  <h1>Table du Mitterland</h1>
+  <button id="apercu" hidden>Écran joueurs</button>
+</header>
+<div class="attente" id="attente">
+  <img src="img/attente.webp" width="1400" height="595" alt="Un lac gelé sous la lune, au pied des montagnes">
+  <h2 id="att-t">La neige tombe</h2>
+  <p id="att-p">Ouverture de la table…</p>
+  <div class="portes" id="portes" hidden>
+    <form id="f-code"><h3>Je suis joueur</h3><label for="code">Code de la partie</label><input id="code" type="text" maxlength="5" autocomplete="off" autocapitalize="characters" spellcheck="false" required><button>Rejoindre</button></form>
+    <div><h3>Je suis le meneur</h3><p>Le fichier de partie contient les plans et tes notes. Il reste sur ton appareil.</p><button id="reprendre" type="button" hidden>Reprendre ma partie</button><div><input id="fichier" type="file" accept=".json,application/json"><label class="fich" for="fichier">Ouvrir le fichier de partie</label></div></div>
+  </div>
+</div>
+<div class="invite" id="invite" hidden><span>Code de la partie : <b id="invite-code"></b></span><button id="copier">Copier le lien des joueurs</button><span id="nb" role="status"></span></div>
+<nav id="lieux" role="tablist" aria-label="Lieux" hidden></nav>
+<main id="table" hidden>
+  <div>
+    <div class="steps" id="steps" role="group" aria-label="Étape du terrain"></div>
+    <div class="cadre" id="cadre"><div class="defile" id="defile" tabindex="0" aria-label="Plan"></div><button class="zoom" id="zoom" aria-pressed="false">Agrandir</button></div>
+  </div>
+  <aside id="notes"></aside>
+</main>
+<div class="barre" id="barre" hidden>
+  <p id="etat" role="status"></p>
+  <div><button id="montrer">Montrer ce plan</button><button id="cacher">Masquer</button></div>
+</div>
+
+<script src="fx.js"></script>
+<script src="table.js"></script>
+</body>
+</html>
