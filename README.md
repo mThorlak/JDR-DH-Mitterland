@@ -8,4 +8,4 @@
 
 Le fichier de partie contient les plans et les secrets : **ne jamais le déposer dans ce dépôt.**
 
-Les plans passent par des relais MQTT publics (EMQX et HiveMQ), chiffrés avec le code de la partie. Les joueurs gardent le dernier plan montré, même si le meneur se déconnecte.
+Les plans passent par des relais publics (Eclipse, EMQX, HiveMQ et ntfy), chiffrés avec le code de la partie. Les joueurs gardent le dernier plan montré, même si le meneur se déconnecte.

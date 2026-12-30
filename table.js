@@ -64,9 +64,9 @@ async function parClaude(){
   db.doc('table/now').onSnapshot(s=>{pret=true;clearTimeout(lent);recu(s.exists?s.data():null)},()=>{pret=true;if(!mj)attente('Connexion perdue','Recharge la page pour rejoindre la table.')});
 }
 
-/* 2. Sur un site web, sans compte : relais MQTT publics. Tout est chiffré avec le code de la partie. */
+/* 2. Sur un site web, sans compte : plusieurs relais publics à la fois (MQTT et ntfy), le premier qui répond suffit. Tout est chiffré avec le code de la partie. */
 const LETTRES='ABCDEFGHJKMNPQRSTUVWXYZ23456789',FORME=/^[A-Z2-9]{8}$/;
-const RELAIS=['wss://broker.emqx.io:8084/mqtt','wss://broker.hivemq.com:8884/mqtt'];
+const RELAIS=['wss://mqtt.eclipseprojects.io:443/mqtt','wss://broker.emqx.io:8084/mqtt','wss://broker.hivemq.com:8884/mqtt'];
 const biblio=()=>window.mqtt?Promise.resolve():new Promise((o,n)=>{const s=h('script');s.src='https://cdn.jsdelivr.net/npm/mqtt@5.10.1/dist/mqtt.min.js';s.onload=o;s.onerror=()=>n(Error('biblio'));document.head.append(s)});
 const coffre=(mode,f)=>new Promise((o,n)=>{const q=indexedDB.open('table-mitterland',1);q.onupgradeneeded=()=>q.result.createObjectStore('p');q.onerror=()=>n(q.error);q.onsuccess=()=>{const r=f(q.result.transaction('p',mode).objectStore('p'));r.onsuccess=()=>o(r.result);r.onerror=()=>n(r.error)}});
 const codeMJ=()=>{let c;try{c=localStorage.getItem('table-code-8')}catch{}if(!FORME.test(c||'')){c=[...crypto.getRandomValues(new Uint8Array(8))].map(n=>LETTRES[n%LETTRES.length]).join('');try{localStorage.setItem('table-code-8',c)}catch{}}return c};
@@ -77,19 +77,27 @@ async function canal(code,{plan,etat,joueur}){
   const base=await crypto.subtle.importKey('raw',te.encode(code),'PBKDF2',false,['deriveBits','deriveKey']),pb=i=>({name:'PBKDF2',hash:'SHA-256',salt:new Uint8Array([...sel,i]),iterations:150000});
   const cleAes=await crypto.subtle.deriveKey(pb(1),base,{name:'AES-GCM',length:256},false,['encrypt','decrypt']);
   const nom='table-mitterland/'+[...new Uint8Array(await crypto.subtle.deriveBits(pb(2),base,128))].map(x=>x.toString(16).padStart(2,'0')).join('');
-  const moi=Math.random().toString(36).slice(2,12);let dernier=0;
-  const cs=RELAIS.map(u=>{const o={clientId:'tm-'+moi+Math.random().toString(36).slice(2,6),reconnectPeriod:3000,connectTimeout:10000,keepalive:30,clean:true};
+  const moi=Math.random().toString(36).slice(2,12),NT='https://ntfy.sh/'+nom.replace('table-mitterland/','tm-');let dernier=0,dernierM=null,ntOK=false;
+  const recoit=async t=>{try{const u=oct(t),d=JSON.parse(td.decode(await crypto.subtle.decrypt({name:'AES-GCM',iv:u.subarray(0,12)},cleAes,u.subarray(12))));if(!(d.q>dernier))return;dernier=d.q;plan(d.p)}catch{}};
+  const vus=new Map();let cbN=()=>{};const compte=()=>{const t=Date.now();for(const[k,v]of vus)if(t>v)vus.delete(k);cbN(vus.size)};
+  const presence=(id,la,ms=50000)=>{la?vus.set(id,Math.max(vus.get(id)||0,Date.now()+ms)):vus.delete(id);compte()};
+  let cs=[];const dit=()=>etat(cs.filter(c=>c.connected).length+(ntOK?1:0),RELAIS.length+1);
+  // relais ntfy, sur le port web ordinaire
+  let att=null,neuf=0;const flux=(suite,f)=>{const es=new EventSource(NT+suite+'/sse?since=12h');es.onopen=()=>{ntOK=true;dit()};es.onerror=()=>{ntOK=false;dit()};es.onmessage=e=>{try{f(JSON.parse(e.data))}catch{}}};
+  flux('',m=>{const q=+m.title;if(!(q>dernier&&q>neuf)||!m.attachment)return;neuf=q;clearTimeout(att);att=setTimeout(async()=>{if(q<=dernier)return;for(let i=0;i<3;i++)try{const x=await fetch(m.attachment.url);if(x.ok){recoit(await x.text());return}}catch{await new Promise(o=>setTimeout(o,1500))}},700)});
+  const poste=(suite,corps)=>fetch(NT+suite,{method:'POST',body:corps}).then(x=>{if(!x.ok)throw Error('ntfy '+x.status)});
+  if(joueur){const la=()=>poste('-j',moi).catch(()=>{});la();setInterval(la,240000)}
+  else flux('-j',m=>{const reste=m.time*1000+300000-Date.now();if(reste>0&&/^[a-z0-9]{5,12}$/.test(m.message||''))presence(m.message,true,reste)});
+  // relais MQTT
+  biblio().then(()=>{cs=RELAIS.map(u=>{const o={clientId:'tm-'+moi+Math.random().toString(36).slice(2,6),reconnectPeriod:4000,connectTimeout:10000,keepalive:30,clean:true,queueQoSZero:false};
     if(joueur)o.will={topic:nom+'/j/'+moi,payload:'0',qos:0,retain:false};const c=mqtt.connect(u,o);
-    c.on('connect',()=>{c.subscribe(joueur?nom+'/plan':[nom+'/plan',nom+'/j/+'],{qos:1});if(joueur)c.publish(nom+'/j/'+moi,'1');etat(true)});
-    c.on('close',()=>etat(cs.some(k=>k.connected)));c.on('error',()=>{});
-    c.on('message',async(t,m)=>{if(t.startsWith(nom+'/j/')){presence(t.slice(nom.length+3),td.decode(m)==='1');return}
-      try{const u=oct(td.decode(m)),d=JSON.parse(td.decode(await crypto.subtle.decrypt({name:'AES-GCM',iv:u.subarray(0,12)},cleAes,u.subarray(12))));if(!(d.q>dernier))return;dernier=d.q;plan(d.p)}catch{}});return c});
-  const vus=new Map();let cbN=()=>{};const compte=()=>{const t=Date.now();for(const[k,v]of vus)if(t-v>50000)vus.delete(k);cbN(vus.size)};
-  const presence=(id,la)=>{la?vus.set(id,Date.now()):vus.delete(id);compte()};
+    c.on('connect',()=>{c.subscribe(joueur?nom+'/plan':[nom+'/plan',nom+'/j/+'],{qos:1});if(joueur)c.publish(nom+'/j/'+moi,'1');else if(dernierM)c.publish(nom+'/plan',dernierM,{qos:1,retain:true});dit()});
+    c.on('close',dit);c.on('error',()=>{});
+    c.on('message',(t,m)=>{const x=td.decode(m);if(t.startsWith(nom+'/j/'))presence(t.slice(nom.length+3),x==='1');else recoit(x)});return c})}).catch(()=>{});
   const bat=()=>{if(joueur)cs.forEach(c=>c.connected&&c.publish(nom+'/j/'+moi,'1'));else compte()};setInterval(bat,15000);
   addEventListener('visibilitychange',()=>{if(!document.hidden){cs.forEach(c=>c.connected||c.reconnect());bat()}});
-  return{nombre:f=>{cbN=f;compte()},envoie:async p=>{const iv=crypto.getRandomValues(new Uint8Array(12)),q=Math.max(Date.now(),dernier+1),x=new Uint8Array(await crypto.subtle.encrypt({name:'AES-GCM',iv},cleAes,te.encode(JSON.stringify({q,p})))),t=new Uint8Array(12+x.length);t.set(iv);t.set(x,12);dernier=q;const m=b64(t);
-    await new Promise((o,n)=>{setTimeout(()=>n(Error('delai')),12000);cs.forEach(c=>c.publish(nom+'/plan',m,{qos:1,retain:true},e=>e||o()))})}};
+  return{nombre:f=>{cbN=f;compte()},envoie:async p=>{const iv=crypto.getRandomValues(new Uint8Array(12)),q=Math.max(Date.now(),dernier+1),x=new Uint8Array(await crypto.subtle.encrypt({name:'AES-GCM',iv},cleAes,te.encode(JSON.stringify({q,p})))),t=new Uint8Array(12+x.length);t.set(iv);t.set(x,12);dernier=q;const m=dernierM=b64(t);
+    await Promise.any([new Promise((o,n)=>setTimeout(()=>n(Error('delai')),15000)),poste('?filename=plan.txt&title='+q,m),...cs.filter(c=>c.connected).map(c=>new Promise((o,n)=>c.publish(nom+'/plan',m,{qos:1,retain:true},e=>e?n(e):o())))])}};
 }
 const accueil=()=>location.replace(location.pathname);
 
@@ -100,15 +108,15 @@ async function ouvre(partie){
   let sorti=false;const sort=async()=>{if(sorti)return;sorti=true;$('retour').disabled=true;$('retour').textContent='Fermeture…';if(k&&now&&now.id)try{await Promise.race([k.envoie({id:''}),new Promise(o=>setTimeout(o,2500))])}catch{}accueil()};
   $('retour').hidden=false;$('retour').onclick=sort;history.pushState({mj:1},'');addEventListener('popstate',sort);
   $('copier').onclick=async()=>{const u=location.href.split('#')[0]+'#'+code;try{await navigator.clipboard.writeText(u);$('copier').textContent='Lien copié'}catch{$('copier').textContent=u}setTimeout(()=>$('copier').textContent='Copier le lien des joueurs',2500)};
-  try{await biblio();let n=0;const dit=()=>nb(relie?(n?n+(n>1?' joueurs connectés':' joueur connecté'):'Aucun joueur connecté'):'Connexion perdue, nouvel essai…');
-    k=await canal(code,{plan:d=>{if(d&&d.id&&!maps.some(m=>m.id===d.id)){envoie(async()=>({id:''}));return}now=d;barre()},etat:v=>{relie=v;dit()}});k.nombre(v=>{n=v;if(relie)dit()});
+  try{let n=0,det='';const dit=()=>nb(relie?(n?n+(n>1?' joueurs connectés':' joueur connecté'):'Aucun joueur connecté')+det:'Connexion en cours…');
+    k=await canal(code,{plan:d=>{if(d&&d.id&&!maps.some(m=>m.id===d.id)){envoie(async()=>({id:''}));return}now=d;barre()},etat:(v,t)=>{relie=v>0;det=' ('+v+' relais sur '+t+')';dit()}});k.nombre(v=>{n=v;if(relie)dit()});
     setTimeout(()=>{if(!relie)nb('Le relais ne répond pas. Vérifie ta connexion internet.')},15000)}
   catch{nb('Pas de connexion internet. Reviens à l’accueil pour réessayer.')}
 }
 async function rejoint(code){
   attente('En route vers la table','Connexion à la partie '+code+'…');$('retour').hidden=false;$('retour').onclick=accueil;
-  try{await biblio();let relie=false;const dit=()=>{if(!now)relie?attente(...ATT):attente('Connexion perdue','Nouvel essai en cours. Vérifie ta connexion internet.')};
-    await canal(code,{joueur:true,plan:recu,etat:v=>{if(v!==relie){relie=v;dit()}}});
+  try{let relie=false,deja=false;const dit=()=>{if(!now)relie?attente(...ATT):deja&&attente('Connexion perdue','Nouvel essai en cours. Vérifie ta connexion internet.')};
+    await canal(code,{joueur:true,plan:recu,etat:n=>{const v=n>0;if(v!==relie){relie=v;dit();deja=true}}});
     setTimeout(()=>{if(!relie)attente('Le relais ne répond pas','La page réessaie toute seule. Vérifie ta connexion internet.')},15000)}
   catch{attente('Pas de connexion','Vérifie ta connexion internet, puis recharge la page.')}
 }
