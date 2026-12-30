@@ -80,15 +80,18 @@ async function canal(code,{plan,etat,joueur}){
   const base=await crypto.subtle.importKey('raw',te.encode(code),'PBKDF2',false,['deriveBits','deriveKey']),pb=i=>({name:'PBKDF2',hash:'SHA-256',salt:new Uint8Array([...sel,i]),iterations:150000});
   const cleAes=await crypto.subtle.deriveKey(pb(1),base,{name:'AES-GCM',length:256},false,['encrypt','decrypt']);
   const nom='table-mitterland/'+[...new Uint8Array(await crypto.subtle.deriveBits(pb(2),base,128))].map(x=>x.toString(16).padStart(2,'0')).join('');
-  const moi=Math.random().toString(36).slice(2,12),NT='https://ntfy.sh/'+nom.replace('table-mitterland/','tm-');let dernier=0,dernierM=null,ntOK=false;
+  const moi=Math.random().toString(36).slice(2,12),NT='https://ntfy.sh/'+nom.replace('table-mitterland/','tm-');let dernier=0,dernierM=null,ntOK=false;const echos=new Map();
   const recoit=async t=>{try{const u=oct(t),d=JSON.parse(td.decode(await crypto.subtle.decrypt({name:'AES-GCM',iv:u.subarray(0,12)},cleAes,u.subarray(12))));if(!(d.q>dernier))return;dernier=d.q;plan(d.p)}catch{}};
   const vus=new Map();let cbN=()=>{};const compte=()=>{const t=Date.now();for(const[k,v]of vus)if(t>v)vus.delete(k);cbN(vus.size)};
   const presence=(id,la,ms=50000)=>{la?vus.set(id,Math.max(vus.get(id)||0,Date.now()+ms)):vus.delete(id);compte()};
   let cs=[];const dit=()=>etat(cs.filter(c=>c.connected).length+(ntOK?1:0),RELAIS.length+1);
   // relais ntfy, sur le port web ordinaire
   let att=null,neuf=0;const flux=(suite,f)=>{const es=new EventSource(NT+suite+'/sse?since=12h');es.onopen=()=>{ntOK=true;dit()};es.onerror=()=>{ntOK=false;dit()};es.onmessage=e=>{try{f(JSON.parse(e.data))}catch{}}};
-  flux('',m=>{const q=+m.title;if(!(q>dernier&&q>neuf))return;neuf=q;clearTimeout(att);att=setTimeout(async()=>{if(q<=dernier)return;if(!m.attachment)return recoit(m.message);for(let i=0;i<3;i++)try{const x=await fetch(m.attachment.url);if(x.ok){recoit(await x.text());return}}catch{await new Promise(o=>setTimeout(o,1500))}},400)});
-  const poste=(suite,titre,corps)=>(corps.length<3000?fetch(NT+suite+'/publish?title='+titre+'&message='+encodeURIComponent(corps)):fetch(NT+suite+'?filename=plan.txt&title='+titre,{method:'POST',body:corps})).then(x=>{if(!x.ok)throw Error('ntfy '+x.status)});
+  flux('',m=>{const q=+m.title;const eo=echos.get(q);if(eo){echos.delete(q);eo()}if(!(q>dernier&&q>neuf))return;neuf=q;clearTimeout(att);att=setTimeout(async()=>{if(q<=dernier)return;if(!m.attachment)return recoit(m.message);for(let i=0;i<3;i++)try{const x=await fetch(m.attachment.url);if(x.ok){recoit(await x.text());return}}catch{await new Promise(o=>setTimeout(o,1500))}},400)});
+  // petit message : requête simple, puis balise image si elle est filtrée ; l’écho du relais fait foi
+  const poste=(suite,titre,corps)=>{if(corps.length>=3000)return fetch(NT+suite+'?filename=plan.txt&title='+titre,{method:'POST',body:corps}).then(x=>{if(!x.ok)throw Error('ntfy '+x.status)});
+    const u=NT+suite+'/publish?title='+titre+'&message='+encodeURIComponent(corps),e=new Promise(o=>echos.set(titre,o));
+    return Promise.race([e,fetch(u).then(x=>{if(!x.ok)throw Error('ntfy '+x.status)}).catch(()=>{new Image().src=u;return e})])};
   if(joueur){const la=()=>cs.some(c=>c.connected)||poste('-j','j',moi).catch(()=>{});setTimeout(la,3500);setInterval(la,600000)}
   else flux('-j',m=>{const reste=m.time*1000+660000-Date.now();if(reste>0&&/^[a-z0-9]{5,12}$/.test(m.message||''))presence(m.message,true,reste)});
   // relais MQTT
