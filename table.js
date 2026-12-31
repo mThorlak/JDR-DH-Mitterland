@@ -10,6 +10,16 @@ const charge=k=>imgs[k]??=lien.charge(k).catch(e=>{delete imgs[k];throw e});
 const attente=(t,p,portes)=>{vu=null;$('attente').hidden=false;$('table').hidden=true;$('portes').hidden=!portes;$('att-t').textContent=t;$('att-p').textContent=p};
 const image=src=>{const i=new Image();i.alt='';if(/^data:image\/webp;base64,/.test(src))i.src=src;return i};
 
+// ouverture image par image : la pierre tremble, s’ouvre, puis explose
+function ouverture(pl,d,de){
+  const F=d.film,T=(F.t||2.4)*1000,k=h('canvas');k.width=d.w*2;k.height=d.h*2;const x=k.getContext('2d');pl.append(k);
+  const im=[image(de),...F.i.map(image)],t0=performance.now();pl.classList.add('tremble');
+  const pose=(i,a)=>{if(i&&i.naturalWidth){x.globalAlpha=a;x.drawImage(i,0,0,k.width,k.height)}};
+  const tour=()=>{const t=performance.now()-t0;if(!k.isConnected)return;if(t>=T){k.remove();pl.classList.remove('tremble');pl.classList.add('choc');return}
+    const f=Math.max(0,(t/T-.26)/.74),e=f*f*(1.6-.6*f),p=e*(im.length-1),n=Math.min(im.length-1,p|0);x.globalCompositeOperation='source-over';pose(im[n],1);if(n+1<im.length)pose(im[n+1],p-n);
+    const b=t/T<.26?Math.pow(Math.abs(Math.sin(t/T/.26*Math.PI*2)),6):0,g=x.createRadialGradient(k.width/2,k.height*.45,0,k.width/2,k.height*.45,k.width*.8);g.addColorStop(0,'rgba(255,40,15,'+(.42*b+.25*e)+')');g.addColorStop(1,'rgba(90,0,0,0)');x.globalAlpha=1;x.globalCompositeOperation='lighter';x.fillStyle=g;x.fillRect(0,0,k.width,k.height);
+    requestAnimationFrame(tour)};requestAnimationFrame(tour);
+}
 function dessine(d,pins){
   const cl=d.id+'/'+d.step,suite=vu&&vu.d.id===d.id&&d.step===vu.d.step+1&&!Effets.calme,avant=vu;
   const pl=h('div',null,'plan');pl.style.aspectRatio=(+d.w||400)+'/'+(+d.h||500);pl.style.setProperty('--r',(+d.w||400)/(+d.h||500));
@@ -21,12 +31,12 @@ function dessine(d,pins){
   if(suite){const o=image(avant.d.img);o.className='sort';pl.append(o);setTimeout(()=>o.remove(),800);
     const b=d.bascule,po=b&&b.polys&&b.polys[avant.d.step];
     if(po){const q=image(avant.d.img);q.className=d.step===3?'coule':'bascule';q.style.clipPath='polygon('+po.map(([x,y])=>(x/d.w*100).toFixed(1)+'% '+(y/d.h*100).toFixed(1)+'%').join()+')';q.style.transformOrigin=d.step===3?'50% 63%':(b.piv[0]/d.w*100)+'% '+(b.piv[1]/d.h*100)+'%';pl.append(q);setTimeout(()=>q.remove(),1800)}
-    if(d.ecl&&d.ecl.choc)pl.classList.add('choc')}
+    if(d.film&&d.film.i)ouverture(pl,d,avant.d.img);else if(d.ecl&&d.ecl.choc)pl.classList.add('choc')}
   pl.append(cv,s);vu={d,cl};
   $('defile').replaceChildren(pl);$('attente').hidden=true;$('table').hidden=false;
   Effets.lance(cv,d,()=>cv.isConnected,suite?d.ecl:null);
 }
-const paquet=(m,s,j,img)=>({id:m.id,w:m.w,h:m.h,style:m.style||'',titre:j?m.nom:m.titre,step:s,img,bascule:m.bascule||null,ecl:(m.eclats||[])[s]||null,
+const paquet=(m,s,j,img)=>({id:m.id,w:m.w,h:m.h,style:m.style||'',titre:j?m.nom:m.titre,step:s,img,bascule:m.bascule||null,film:(m.films||[])[s]||null,ecl:(m.eclats||[])[s]||null,
   fx:(m.fx||[]).filter(f=>ok(f,s)&&!(j&&f.mj)),labels:m.labels.filter(l=>ok(l,s)&&!(j&&l.mj)).map(({x,y,t,s,rot})=>({x,y,t,s,rot:rot||0}))});
 
 async function vueMJ(){
