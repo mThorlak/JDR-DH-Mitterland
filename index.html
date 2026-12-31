@@ -53,6 +53,7 @@ li.on{background:#343a4a}
 .barre{position:fixed;inset:auto 0 0;background:var(--red);display:flex;flex-wrap:wrap;gap:6px 14px;align-items:center;justify-content:space-between;padding:10px max(16px,4vw) max(10px,env(safe-area-inset-bottom,0px));z-index:3}
 .barre p{margin:0;font-weight:700;flex:1 1 160px;line-height:1.25}
 .barre div{display:flex;gap:6px}
+.barre div{flex-wrap:wrap}#noms{background:#7d0d12;color:var(--snow)}#noms[aria-pressed=true]{background:var(--snow);color:var(--ink)}
 #montrer{background:var(--snow);color:var(--ink)}#cacher{background:#7d0d12}
 .attente{padding:0 max(16px,4vw) 40px;max-width:900px;margin:auto}
 .attente img{display:block;width:100%;height:auto;border-radius:4px;margin-bottom:18px}
@@ -96,10 +97,10 @@ li.on{background:#343a4a}
 </main>
 <div class="barre" id="barre" hidden>
   <p id="etat" role="status"></p>
-  <div><button id="montrer">Montrer ce plan</button><button id="cacher">Masquer</button></div>
+  <div><button id="noms" aria-pressed="false">Noms : masqués</button><button id="montrer">Montrer ce plan</button><button id="cacher">Masquer</button></div>
 </div>
 
 <script src="fx.js?v=4"></script>
-<script src="table.js?v=8"></script>
+<script src="table.js?v=9"></script>
 </body>
 </html>

@@ -20,12 +20,15 @@ function ouverture(pl,d,de){
     const b=t/T<.26?Math.pow(Math.abs(Math.sin(t/T/.26*Math.PI*2)),6):0,g=x.createRadialGradient(k.width/2,k.height*.45,0,k.width/2,k.height*.45,k.width*.8);g.addColorStop(0,'rgba(255,40,15,'+(.42*b+.25*e)+')');g.addColorStop(1,'rgba(90,0,0,0)');x.globalAlpha=1;x.globalCompositeOperation='lighter';x.fillStyle=g;x.fillRect(0,0,k.width,k.height);
     requestAnimationFrame(tour)};requestAnimationFrame(tour);
 }
+// noms des lieux : masqués aux joueurs, sauf si le meneur les affiche pour ce plan
+let noms={};try{noms=JSON.parse(localStorage.getItem('table-noms'))||{}}catch{}
+const ecrit=(g,d)=>{const tr=l=>l.rot?{transform:`rotate(${DEG[d.step]||0} 126 500)`}:{};g.replaceChildren(...(d.labels||[]).map(l=>{const t=sv('text',{x:+l.x,y:+l.y,...tr(l)},l.t);t.style.fontSize=(+l.s||14)+'px';return t}))};
 function dessine(d,pins){
   const cl=d.id+'/'+d.step,suite=vu&&vu.d.id===d.id&&d.step===vu.d.step+1&&!Effets.calme,avant=vu;
   const pl=h('div',null,'plan');pl.style.aspectRatio=(+d.w||400)+'/'+(+d.h||500);pl.style.setProperty('--r',(+d.w||400)/(+d.h||500));
-  const cv=h('canvas'),s=sv('svg',{viewBox:`0 0 ${+d.w} ${+d.h}`,role:'img','aria-label':d.titre});if(d.style==='encre')s.classList.add('encre');
+  const cv=h('canvas'),s=sv('svg',{viewBox:`0 0 ${+d.w} ${+d.h}`,role:'img','aria-label':d.titre||'Plan du lieu'});if(d.style==='encre')s.classList.add('encre');
   const tr=l=>l.rot?{transform:`rotate(${DEG[d.step]||0} 126 500)`}:{},g=sv('g',{class:'lab'});
-  (d.labels||[]).forEach(l=>{const t=sv('text',{x:+l.x,y:+l.y,...tr(l)},l.t);t.style.fontSize=(+l.s||14)+'px';g.append(t)});s.append(g);
+  ecrit(g,d);s.append(g);
   (pins||[]).forEach(p=>{const q=sv('g',{class:'pin',...tr(p)});q.append(sv('circle',{cx:p.x,cy:p.y,r:12}),sv('text',{x:p.x,y:p.y+5},p.n));q.onclick=()=>[...$('notes').querySelectorAll('li')].forEach((li,i)=>{li.classList.toggle('on',i===p.n-1);if(i===p.n-1)li.scrollIntoView({block:'nearest'})});s.append(q)});
   pl.append(image(d.img));
   if(suite){const o=image(avant.d.img);o.className='sort';pl.append(o);setTimeout(()=>o.remove(),800);
@@ -36,8 +39,8 @@ function dessine(d,pins){
   $('defile').replaceChildren(pl);$('attente').hidden=true;$('table').hidden=false;
   Effets.lance(cv,d,()=>cv.isConnected,suite?d.ecl:null);
 }
-const paquet=(m,s,j,img)=>({id:m.id,w:m.w,h:m.h,style:m.style||'',titre:j?m.nom:m.titre,step:s,img,bascule:m.bascule||null,film:(m.films||[])[s]||null,ecl:(m.eclats||[])[s]||null,
-  fx:(m.fx||[]).filter(f=>ok(f,s)&&!(j&&f.mj)),labels:m.labels.filter(l=>ok(l,s)&&!(j&&l.mj)).map(({x,y,t,s,rot})=>({x,y,t,s,rot:rot||0}))});
+const paquet=(m,s,j,img)=>({id:m.id,w:m.w,h:m.h,style:m.style||'',titre:j?(noms[m.id]?m.nom:''):m.titre,step:s,img,bascule:m.bascule||null,film:(m.films||[])[s]||null,ecl:(m.eclats||[])[s]||null,
+  fx:(m.fx||[]).filter(f=>ok(f,s)&&!(j&&f.mj)),labels:m.labels.filter(l=>ok(l,s)&&!(j&&(l.mj||!noms[m.id]))).map(({x,y,t,s,rot})=>({x,y,t,s,rot:rot||0}))});
 
 async function vueMJ(){
   const m=maps[cur],t=++tour;
@@ -54,16 +57,18 @@ async function vueMJ(){
 function barre(msg){
   const m=maps[cur],v=now&&now.id&&maps.find(x=>x.id===now.id),meme=v&&now.id===m.id&&now.step===step;
   $('etat').textContent=msg||'Les joueurs voient : '+(v?v.nom+(v.etapes?' ('+v.etapes[now.step].toLowerCase()+')':''):'l’écran d’attente');
-  $('montrer').disabled=false;$('montrer').textContent=meme?'Renvoyer':m.etapes&&vu&&now&&now.id===m.id?'Montrer cette étape':'Montrer ce plan';$('cacher').disabled=!v;
+  $('noms').hidden=!m.labels.length;$('noms').setAttribute('aria-pressed',!!noms[m.id]);$('noms').textContent=noms[m.id]?'Noms : affichés':'Noms : masqués';$('montrer').disabled=false;$('montrer').textContent=meme?'Renvoyer':m.etapes&&vu&&now&&now.id===m.id?'Montrer cette étape':'Montrer ce plan';$('cacher').disabled=!v;
 }
 let suivant=null;
 async function envoie(f){if(busy){suivant=f;return}busy=true;barre('Envoi…');let err;try{const p=await f();await lien.envoie(p,()=>barre('Reconnexion, nouvel essai…'));now=p}catch(e){err='L’envoi a échoué'+(e&&e.message?' ('+e.message+')':'')+'. Réessaie.'}busy=false;if(suivant){const g=suivant;suivant=null;return envoie(g)}barre(err)}
-$('montrer').onclick=()=>{const m=maps[cur],s=step;envoie(async()=>lien.petit&&lien.petit(m,s)||paquet(m,s,true,await charge(cle(m,s,true))))};
+const montre=(m,s)=>envoie(async()=>lien.petit&&lien.petit(m,s)||paquet(m,s,true,await charge(cle(m,s,true))));
+$('montrer').onclick=()=>montre(maps[cur],step);
+$('noms').onclick=()=>{const m=maps[cur];noms[m.id]=!noms[m.id];try{localStorage.setItem('table-noms',JSON.stringify(noms))}catch{}if(apercu)vueMJ();else barre();if(now&&now.id===m.id)montre(m,now.step)};
 $('cacher').onclick=()=>envoie(async()=>({id:''}));
 $('apercu').onclick=()=>{apercu=!apercu;vu=null;vueMJ();scrollTo(0,0)};
 $('zoom').onclick=()=>{const g=$('cadre').classList.toggle('grand');$('zoom').setAttribute('aria-pressed',g);$('zoom').textContent=g?'Réduire':'Agrandir';if(g){const d=$('defile');d.scrollLeft=(d.scrollWidth-d.clientWidth)/2;d.scrollTop=(d.scrollHeight-d.clientHeight)/4}};
 function meneur(m){maps=m;mj=true;$('lieux').replaceChildren(...maps.map((m,i)=>{const b=h('button',m.nom);b.setAttribute('role','tab');b.onclick=()=>{cur=i;step=now&&now.id===m.id?now.step:0;vueMJ()};return b}));vueMJ()}
-function recu(d){now=d;if(mj)barre();else if(d&&d.id){if(!(vu&&vu.cl===d.id+'/'+d.step))dessine(d)}else attente(...ATT)}
+function recu(d){now=d;if(mj)barre();else if(d&&d.id){if(!(vu&&vu.cl===d.id+'/'+d.step))dessine(d);else{const s=$('defile').querySelector('svg');s.setAttribute('aria-label',d.titre||'Plan du lieu');ecrit(s.querySelector('.lab'),d)}}else attente(...ATT)}
 
 /* 1. Dans Claude */
 async function parClaude(){
@@ -84,7 +89,7 @@ const codeMJ=()=>{let c;try{c=localStorage.getItem('table-code-8')}catch{}if(!FO
 const b64=u=>{let t='';for(let i=0;i<u.length;i+=32768)t+=String.fromCharCode(...u.subarray(i,i+32768));return btoa(t)},oct=t=>Uint8Array.from(atob(t),c=>c.charCodeAt(0));
 
 const ouvrePlan=async p=>{const u=new Uint8Array(await(async()=>{for(let i=0;;i++)try{const x=await fetch('plans/'+p.f+'.bin');if(!x.ok)throw Error('plan '+x.status);return await x.arrayBuffer()}catch(e){if(i>3)throw e;await new Promise(o=>setTimeout(o,1200))}})()),c=await crypto.subtle.importKey('raw',oct(p.k),'AES-GCM',false,['decrypt']);return JSON.parse(new TextDecoder().decode(await crypto.subtle.decrypt({name:'AES-GCM',iv:u.subarray(0,12)},c,u.subarray(12))))};
-let attendu=0;const recuJoueur=async p=>{const n=++attendu;if(!(p&&p.f))return recu(p);if(!/^[0-9a-f]{20}$/.test(p.f))return;try{const d=await ouvrePlan(p);if(n===attendu)recu(d)}catch{if(n===attendu&&!now)attente('Plan introuvable','Le plan n’a pas pu être chargé. Vérifie ta connexion, puis recharge la page.')}};
+let attendu=0;const recuJoueur=async p=>{const n=++attendu;if(!(p&&p.f))return recu(p);if(!/^[0-9a-f]{20}$/.test(p.f))return;try{const d=await ouvrePlan(p);if(!p.noms){d.labels=[];d.titre=''}if(n===attendu)recu(d)}catch{if(n===attendu&&!now)attente('Plan introuvable','Le plan n’a pas pu être chargé. Vérifie ta connexion, puis recharge la page.')}};
 
 async function canal(code,{plan,etat,joueur}){
   const te=new TextEncoder(),td=new TextDecoder(),sel=te.encode('table-mitterland');
@@ -127,7 +132,7 @@ const accueil=()=>location.replace(location.pathname);
 
 async function ouvre(partie){
   const code=codeMJ();let k=null,relie=false;
-  lien={charge:async c=>{if(!partie.img[c])throw Error('absent');return partie.img[c]},petit:(m,s)=>{const x=partie.packs&&partie.packs[m.id+'-'+s];return x&&{id:m.id,step:s,f:x.f,k:x.k}},envoie:(p,e)=>{if(!k)throw Error('connexion pas encore prête');return k.envoie(p,e)}};
+  lien={charge:async c=>{if(!partie.img[c])throw Error('absent');return partie.img[c]},petit:(m,s)=>{const x=partie.packs&&partie.packs[m.id+'-'+s];return x&&{id:m.id,step:s,f:x.f,k:x.k,noms:noms[m.id]?1:0}},envoie:(p,e)=>{if(!k)throw Error('connexion pas encore prête');return k.envoie(p,e)}};
   meneur(partie.maps);$('invite').hidden=false;$('invite-code').textContent=code;const nb=m=>$('nb').textContent=m;nb('Connexion…');
   let sorti=false;const sort=async()=>{if(sorti)return;sorti=true;$('retour').disabled=true;$('retour').textContent='Fermeture…';if(k&&now&&now.id)try{await Promise.race([k.envoie({id:''}),new Promise(o=>setTimeout(o,2500))])}catch{}accueil()};
   $('retour').hidden=false;$('retour').onclick=sort;history.pushState({mj:1},'');addEventListener('popstate',sort);
